@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SKILLLABPUSHER">
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#301B1B"/>
+  <rect x="5.5" y="5.5" width="53" height="53" rx="12.5" fill="none" stroke="#CDE3E8" stroke-opacity="0.2" stroke-width="1.2"/>
+  <circle cx="32" cy="32" r="20" fill="none" stroke="#CDE3E8" stroke-opacity="0.26" stroke-width="2" stroke-dasharray="94 34" stroke-linecap="round" transform="rotate(-45 32 32)"/>
+  <path d="M15 34.5h8.2l4.1-13.5 7.4 22.5 4.3-12H49" fill="none" stroke="#CDE3E8" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="47.5" cy="19.5" r="3.2" fill="#CDE3E8"/>
+</svg>

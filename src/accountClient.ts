@@ -64,7 +64,7 @@ export function buildCredentialLoginUrl(code: string, origin?: string): string {
     origin ||
     (typeof window !== 'undefined'
       ? window.location.origin
-      : 'https://skilllabpusher-osce-studio.vercel.app');
+      : 'https://skilllabpusher.vercel.app');
   const clean = normalizeCredentialCandidate(code) ?? code.trim();
   return `${base.replace(/\/+$/, '')}/?login=${encodeURIComponent(clean)}`;
 }
@@ -280,6 +280,33 @@ export async function syncAccountApi(payload: AccountSyncPayload): Promise<UserA
     credentialCode: cleanCode,
   });
   return unwrapAccount(data);
+}
+
+export function flushSyncBeacon(payload: AccountSyncPayload): void {
+  const cleanCode = decodeCredentialQr(payload.credentialCode);
+  if (!cleanCode || typeof window === 'undefined') return;
+  const bodyStr = JSON.stringify({
+    action: 'sync',
+    ...payload,
+    credentialCode: cleanCode,
+  });
+  try {
+    if (navigator.sendBeacon) {
+      const ok = navigator.sendBeacon(
+        ACCOUNT_API_PATH,
+        new Blob([bodyStr], { type: 'application/json' }),
+      );
+      if (ok) return;
+    }
+    void fetch(ACCOUNT_API_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: bodyStr,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // Best-effort flush on tab hide/unload
+  }
 }
 
 export async function pollAccountUpdatesApi(

@@ -47,6 +47,7 @@ const ICONS = {
   lock: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
   edit: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+  brand: '<svg viewBox="0 0 64 64" width="36" height="36" aria-hidden="true"><rect x="2" y="2" width="60" height="60" rx="16" fill="var(--inv-bg)"/><rect x="5.5" y="5.5" width="53" height="53" rx="12.5" fill="none" stroke="var(--inv-ink)" stroke-opacity="0.22" stroke-width="1.2"/><circle cx="32" cy="32" r="20" fill="none" stroke="var(--inv-ink)" stroke-opacity="0.26" stroke-width="2" stroke-dasharray="94 34" stroke-linecap="round" transform="rotate(-45 32 32)"/><path d="M15 34.5h8.2l4.1-13.5 7.4 22.5 4.3-12H49" fill="none" stroke="var(--inv-ink)" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="47.5" cy="19.5" r="3.2" fill="var(--inv-ink)"/></svg>',
 };
 
 const EMPTY_ACTIVITY: DailyActivityRecord = {
@@ -262,14 +263,14 @@ export function mountAuthLandingGate(callbacks: AuthGateCallbacks): () => void {
     <div class="sl-cred-ready">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
         <div>
-          <span class="sl-sync-chip is-live"><span class="sl-sync-dot"></span><span>Akun Cloud Siap</span></span>
+          <span class="sl-sync-chip is-live"><span class="sl-sync-dot"></span><span>Akun Aktif</span></span>
           <h2 style="font-size:20px;font-weight:800;margin-top:8px;letter-spacing:-0.02em;">Selamat datang, ${esc(acc.username)}</h2>
         </div>
         ${acc.role === 'admin' ? `<span class="tag tag--solid">Admin</span>` : ''}
       </div>
 
       <p style="font-size:12.5px;color:var(--ink-muted);line-height:1.5;">
-        Simpan kode kredensial atau QR ini untuk masuk instan dari HP/laptop lain kapan saja. Progres 15 stasiun OSCE kamu tersimpan aman di cloud repo privat.
+        Simpan kode atau QR ini untuk mengakses akun yang sama dari perangkat lain.
       </p>
 
       <div class="sl-code-row">
@@ -282,7 +283,7 @@ export function mountAuthLandingGate(callbacks: AuthGateCallbacks): () => void {
           <canvas id="sl-gate-qr-canvas"></canvas>
         </div>
         <button type="button" class="sl-btn-outline sl-btn-sm" id="sl-gate-copy-link" style="width:100%;">
-          ${ICONS.qr}<span>Salin Link Login Instan</span>
+          ${ICONS.qr}<span>Salin Link Masuk</span>
         </button>
       </div>
 
@@ -294,8 +295,8 @@ export function mountAuthLandingGate(callbacks: AuthGateCallbacks): () => void {
 
   const renderForms = () => `
     <div class="sl-auth-tabs" role="tablist">
-      <button type="button" class="sl-auth-tab ${activeTab === 'create' ? 'is-active' : ''}" id="sl-gate-tab-create">Buat Akun Cloud</button>
-      <button type="button" class="sl-auth-tab ${activeTab === 'login' ? 'is-active' : ''}" id="sl-gate-tab-login">Login · Kode / QR</button>
+      <button type="button" class="sl-auth-tab ${activeTab === 'create' ? 'is-active' : ''}" id="sl-gate-tab-create">Buat Akun</button>
+      <button type="button" class="sl-auth-tab ${activeTab === 'login' ? 'is-active' : ''}" id="sl-gate-tab-login">Masuk</button>
     </div>
 
     ${errorMsg ? `<div class="sl-error-box" role="alert">${esc(errorMsg)}</div>` : ''}
@@ -308,34 +309,31 @@ export function mountAuthLandingGate(callbacks: AuthGateCallbacks): () => void {
               <input class="sl-input" id="sl-gate-username" type="text" value="${esc(draftName)}" placeholder="Mis. dr. Nadia Putri" maxlength="40" autocomplete="name" />
             </div>
 
-            <label class="sl-check-row">
-              <input type="checkbox" id="sl-gate-admin-toggle" ${useAdminPass ? 'checked' : ''} />
-              <span>Saya punya Admin Passcode</span>
-            </label>
-
-            ${
-              useAdminPass
-                ? `<div class="sl-field">
-                    <label for="sl-gate-admin-pass">Admin Passcode</label>
-                    <input class="sl-input" id="sl-gate-admin-pass" type="password" value="${esc(draftAdminPass)}" placeholder="Masukkan passcode admin..." autocomplete="current-password" />
-                  </div>`
-                : ''
-            }
-
-            <div class="sl-info-note">
-              Membuat akun modular pribadi di cloud repo privat & menghasilkan kode <code>SLP-XXXX-XXXX-XXXX</code> + QR login lintas perangkat secara real-time.
-            </div>
-
             <button type="submit" class="sl-btn-solid" id="sl-gate-create-btn" ${busy ? 'disabled' : ''}>
-              ${busy ? 'Membuat Akun Cloud...' : 'Generate Akun & Mulai Studio'}
+              ${busy ? 'Menyiapkan Akun...' : 'Mulai Studio'}
             </button>
+
+            <div class="sl-gate-admin-wrap">
+              <label class="sl-gate-admin-toggle-row">
+                <input type="checkbox" id="sl-gate-admin-toggle" ${useAdminPass ? 'checked' : ''} />
+                <span>Punya kode pengelola?</span>
+              </label>
+              ${
+                useAdminPass
+                  ? `<div class="sl-field">
+                      <label for="sl-gate-admin-pass">Kode Pengelola</label>
+                      <input class="sl-input" id="sl-gate-admin-pass" type="password" value="${esc(draftAdminPass)}" placeholder="Masukkan kode..." autocomplete="current-password" />
+                    </div>`
+                  : ''
+              }
+            </div>
           </form>`
         : `<div class="sl-form-stack">
             <form id="sl-gate-login-form" class="sl-form-stack">
               <div class="sl-field">
-                <label for="sl-gate-login-code">Kode Kredensial atau Link Login</label>
+                <label for="sl-gate-login-code">Kode Akun atau Tautan Masuk</label>
                 <div class="sl-inline-row">
-                  <input class="sl-input" id="sl-gate-login-code" type="text" value="${esc(draftLoginCode)}" placeholder="SLP-XXXX-XXXX-XXXX atau URL QR" autocomplete="off" />
+                  <input class="sl-input" id="sl-gate-login-code" type="text" value="${esc(draftLoginCode)}" placeholder="Tempel kode akun Anda" autocomplete="off" />
                   <button type="submit" class="sl-btn-solid" id="sl-gate-login-btn" ${busy ? 'disabled' : ''}>
                     ${busy ? 'Masuk...' : 'Masuk'}
                   </button>
@@ -353,14 +351,14 @@ export function mountAuthLandingGate(callbacks: AuthGateCallbacks): () => void {
                   : ''
               }
               <div id="sl-gate-scan-status" style="font-size:12px;font-weight:600;color:var(--ink-muted);text-align:center;">
-                ${showScanner ? 'Menyiapkan kamera...' : 'Scan QR dari perangkat yang sudah login atau unggah screenshot QR.'}
+                ${showScanner ? 'Menyiapkan kamera...' : 'Atau masuk cepat dengan memindai QR akun.'}
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
                 <button type="button" class="sl-btn-outline sl-btn-sm" id="sl-gate-scan-btn" ${busy ? 'disabled' : ''}>
-                  ${ICONS.camera}<span>${showScanner ? 'Scan Ulang' : 'Scan QR Kamera'}</span>
+                  ${ICONS.camera}<span>${showScanner ? 'Scan Ulang' : 'Scan QR'}</span>
                 </button>
                 <label class="sl-btn-outline sl-btn-sm" style="cursor:pointer;">
-                  <span>Unggah Gambar QR</span>
+                  <span>Pilih Gambar QR</span>
                   <input type="file" id="sl-gate-qr-file" accept="image/*" hidden />
                 </label>
               </div>
@@ -373,7 +371,7 @@ export function mountAuthLandingGate(callbacks: AuthGateCallbacks): () => void {
     root.innerHTML = `
       <header class="sl-auth-topbar">
         <div class="sl-auth-brand">
-          <span class="sl-auth-mark">SL</span>
+          <span class="sl-auth-mark">${ICONS.brand}</span>
           <div class="sl-auth-brand-text">
             <strong>SKILLLABPUSHER</strong>
             <span>OSCE Studio · SL 1.1 – SL 1.15</span>
@@ -386,31 +384,11 @@ export function mountAuthLandingGate(callbacks: AuthGateCallbacks): () => void {
 
       <div class="sl-auth-shell">
         <div class="sl-auth-hero">
-          <span class="sl-auth-kicker">Cloud Account · Multi-Device Sync</span>
-          <h1 class="sl-auth-title">Kuasai 15 Stasiun OSCE dalam Satu Studio Cloud.</h1>
+          <span class="sl-auth-kicker">OSCE Studio · SL 1.1 – SL 1.15</span>
+          <h1 class="sl-auth-title">Latihan klinis <strong>terstruktur</strong> untuk OSCE.</h1>
           <p class="sl-auth-lead">
-            Latihan terstruktur dari Anamnesis hingga Antropometri Anak: Alur Mental, Drill Urutan, Nilai Normal, Simulator Alat, Borang OSCE Timer, dan SkillLab Wrapped — tersinkron real-time ke akun pribadimu.
+            Simpan progres 15 stasiun, skor borang, dan jadwal belajar dalam satu akun yang tersinkron di semua perangkatmu.
           </p>
-
-          <div class="sl-auth-stats">
-            <div class="sl-auth-stat">
-              <strong class="num">15</strong>
-              <span>Stasiun SL 1.1–1.15</span>
-            </div>
-            <div class="sl-auth-stat">
-              <strong class="num">5 Mode</strong>
-              <span>Alur · Urut · Alat · Borang</span>
-            </div>
-            <div class="sl-auth-stat">
-              <strong class="num">Real-Time</strong>
-              <span>Cloud Repo Sync &amp; QR</span>
-            </div>
-          </div>
-
-          <div class="sl-auth-pillars">
-            <div class="sl-auth-pillar"><span class="sl-auth-pillar-dot">1</span><span>Tanpa simpan lokal pasif — seluruh progres, skor borang, miss log &amp; roadmap aman di cloud.</span></div>
-            <div class="sl-auth-pillar"><span class="sl-auth-pillar-dot">2</span><span>Pindah HP ↔ Laptop dalam hitungan detik pakai kode kredensial atau scan QR ala WhatsApp Web.</span></div>
-          </div>
         </div>
 
         <div class="sl-auth-card">
@@ -613,7 +591,7 @@ export function renderDrawerCloudSection(
       <div style="font-size:11.5px;color:var(--ink-muted);display:flex;gap:14px;flex-wrap:wrap;">
         <span>Belajar hari ini: <strong style="color:var(--ink);">${esc(formatStudyDuration(todayRec.studySeconds))}</strong></span>
         <span>Sesi hari ini: <strong style="color:var(--ink);">${todayRec.attemptsCount}x</strong></span>
-        <span>Repo cloud: <strong style="color:var(--ink);">Private</strong></span>
+        <span>Sinkronisasi: <strong style="color:var(--ink);">Lintas perangkat</strong></span>
       </div>
     </div>
   `;
@@ -930,6 +908,125 @@ export function openAdminDashboardModal(opts: AdminDashboardCallbacks): () => vo
     }
   };
 
+  const renderListOnly = () => {
+    const listWrap = cardEl.querySelector<HTMLElement>('.sl-adm-list-wrap');
+    const footCount = cardEl.querySelector<HTMLElement>('#sl-adm-foot-count');
+    if (!listWrap) {
+      render();
+      return;
+    }
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = users.filter((u) => {
+      if (filterMode === 'admins' && u.role !== 'admin') return false;
+      if (filterMode === 'active_today' && u.todayStudySeconds <= 0 && u.todayAttempts <= 0) {
+        return false;
+      }
+      if (!q) return true;
+      return u.username.toLowerCase().includes(q) || u.uid.toLowerCase().includes(q);
+    });
+
+    if (footCount) {
+      footCount.textContent = `Menampilkan ${filtered.length} dari ${users.length} akun`;
+    }
+
+    listWrap.innerHTML =
+      loading && users.length === 0
+        ? `<div class="sl-info-note" style="text-align:center;padding:24px;">Memuat data akun...</div>`
+        : filtered.length === 0
+          ? `<div class="sl-info-note" style="text-align:center;padding:24px;">Tidak ada akun yang cocok dengan filter.</div>`
+          : `<div class="sl-adm-list">
+              ${filtered
+                .map((u) => {
+                  const isExp = expandedUids.has(u.uid);
+                  const isSelf = u.uid === opts.currentUid;
+                  const mPct = Math.round((u.masteredCount / 15) * 100);
+                  const pPct = Math.round((u.practicedCount / 15) * 100);
+                  const dailyEntries = Object.entries(u.dailyActivity)
+                    .sort((a, b) => b[0].localeCompare(a[0]))
+                    .slice(0, 7);
+
+                  return `
+                    <div class="sl-adm-user-card ${isExp ? 'is-expanded' : ''}">
+                      <button type="button" class="sl-adm-user-btn" data-adm-toggle="${esc(u.uid)}" aria-expanded="${isExp}">
+                        <div class="sl-adm-user-top">
+                          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
+                            <strong style="font-size:14.5px;">${esc(u.username)}</strong>
+                            <span class="tag ${u.role === 'admin' ? 'tag--solid' : ''}">${u.role === 'admin' ? 'Admin' : 'Mahasiswa'}</span>
+                            ${isSelf ? `<span class="tag">Anda</span>` : ''}
+                          </div>
+                          <span class="num" style="font-size:11.5px;color:var(--ink-muted);">
+                            ${esc(formatLastActive(u.lastActiveAt))} · <code>${esc(u.uid)}</code>
+                          </span>
+                        </div>
+
+                        <div class="sl-adm-metrics">
+                          <div class="sl-adm-metric">
+                            <strong class="num">${esc(formatStudyDuration(u.todayStudySeconds))}</strong>
+                            <span>Belajar Hari Ini</span>
+                          </div>
+                          <div class="sl-adm-metric">
+                            <strong class="num">${esc(formatStudyDuration(u.totalStudySeconds))}</strong>
+                            <span>Total Belajar</span>
+                          </div>
+                          <div class="sl-adm-metric">
+                            <strong class="num">${u.totalAttempts}</strong>
+                            <span>Total Percobaan</span>
+                          </div>
+                          <div class="sl-adm-metric">
+                            <strong class="num">${u.stepsSeenCount} / ${u.missCount}</strong>
+                            <span>Langkah / Miss</span>
+                          </div>
+                        </div>
+
+                        <div style="display:flex;flex-direction:column;gap:4px;">
+                          <div class="sl-adm-prog-bar">
+                            <div style="width:${mPct}%;background:#22c55e;"></div>
+                            <div style="width:${pPct}%;background:#f59e0b;"></div>
+                          </div>
+                          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:10.5px;font-weight:600;color:var(--ink-muted);">
+                            <span>Lulus (&ge;80%): <strong style="color:var(--ink);">${u.masteredCount}/15</strong> · Berlatih: ${u.practicedCount}</span>
+                            <span>Hari Roadmap: ${u.doneDaysCount} · ${isExp ? 'Tutup ▲' : 'Rincian 7-Hari ▼'}</span>
+                          </div>
+                        </div>
+                      </button>
+
+                      ${
+                        isExp
+                          ? `<div class="sl-adm-history">
+                              <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-muted);">Riwayat Aktivitas Harian</div>
+                              ${
+                                dailyEntries.length === 0
+                                  ? `<div style="font-size:12px;color:var(--ink-muted);">Belum ada catatan sesi harian.</div>`
+                                  : dailyEntries
+                                      .map(([dKey, d]) => `
+                                        <div class="sl-adm-hist-row">
+                                          <strong class="num">${esc(dKey)}</strong>
+                                          <span>${esc(formatStudyDuration(d.studySeconds))} · ${d.attemptsCount} borang/latihan</span>
+                                          <span class="num" style="color:var(--ink-muted);">${d.passedCount} lulus · ${d.stepsCount} langkah</span>
+                                        </div>
+                                      `)
+                                      .join('')
+                              }
+                            </div>`
+                          : ''
+                      }
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>`;
+
+    listWrap.querySelectorAll<HTMLButtonElement>('[data-adm-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const uid = btn.dataset.admToggle;
+        if (!uid) return;
+        if (expandedUids.has(uid)) expandedUids.delete(uid);
+        else expandedUids.add(uid);
+        renderListOnly();
+      });
+    });
+  };
+
   const render = () => {
     const todayKey = getLocalDateKey();
     const totalUsers = users.length;
@@ -943,19 +1040,9 @@ export function openAdminDashboardModal(opts: AdminDashboardCallbacks): () => vo
         ? (users.reduce((acc, u) => acc + u.masteredCount, 0) / totalUsers).toFixed(1)
         : '0.0';
 
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = users.filter((u) => {
-      if (filterMode === 'admins' && u.role !== 'admin') return false;
-      if (filterMode === 'active_today' && u.todayStudySeconds <= 0 && u.todayAttempts <= 0) {
-        return false;
-      }
-      if (!q) return true;
-      return u.username.toLowerCase().includes(q) || u.uid.toLowerCase().includes(q);
-    });
-
     cardEl.innerHTML = `
       <div class="sl-modal-head">
-        <h2>${ICONS.shield}<span>Admin Dashboard — SKILLLABPUSHER Cloud</span></h2>
+        <h2>${ICONS.shield}<span>Admin Dashboard — SKILLLABPUSHER</span></h2>
         <button type="button" class="pill pill--sm" id="sl-adm-close">${ICONS.close}</button>
       </div>
       <div class="sl-modal-body">
@@ -992,96 +1079,10 @@ export function openAdminDashboardModal(opts: AdminDashboardCallbacks): () => vo
 
         ${errorMsg ? `<div class="sl-error-box">${esc(errorMsg)}</div>` : ''}
 
-        ${
-          loading && users.length === 0
-            ? `<div class="sl-info-note" style="text-align:center;padding:24px;">Memuat akun dari repositori privat GitHub...</div>`
-            : filtered.length === 0
-              ? `<div class="sl-info-note" style="text-align:center;padding:24px;">Tidak ada akun yang cocok dengan filter.</div>`
-              : `<div class="sl-adm-list">
-                  ${filtered
-                    .map((u) => {
-                      const isExp = expandedUids.has(u.uid);
-                      const isSelf = u.uid === opts.currentUid;
-                      const mPct = Math.round((u.masteredCount / 15) * 100);
-                      const pPct = Math.round((u.practicedCount / 15) * 100);
-                      const dailyEntries = Object.entries(u.dailyActivity)
-                        .sort((a, b) => b[0].localeCompare(a[0]))
-                        .slice(0, 7);
-
-                      return `
-                        <div class="sl-adm-user-card ${isExp ? 'is-expanded' : ''}">
-                          <button type="button" class="sl-adm-user-btn" data-adm-toggle="${esc(u.uid)}" aria-expanded="${isExp}">
-                            <div class="sl-adm-user-top">
-                              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                                <strong style="font-size:14.5px;">${esc(u.username)}</strong>
-                                <span class="tag ${u.role === 'admin' ? 'tag--solid' : ''}">${u.role === 'admin' ? 'Admin' : 'Mahasiswa'}</span>
-                                ${isSelf ? `<span class="tag">Anda</span>` : ''}
-                              </div>
-                              <span class="num" style="font-size:11.5px;color:var(--ink-muted);">
-                                ${esc(formatLastActive(u.lastActiveAt))} · <code>${esc(u.uid)}</code>
-                              </span>
-                            </div>
-
-                            <div class="sl-adm-metrics">
-                              <div class="sl-adm-metric">
-                                <strong class="num">${esc(formatStudyDuration(u.todayStudySeconds))}</strong>
-                                <span>Belajar Hari Ini</span>
-                              </div>
-                              <div class="sl-adm-metric">
-                                <strong class="num">${esc(formatStudyDuration(u.totalStudySeconds))}</strong>
-                                <span>Total Belajar</span>
-                              </div>
-                              <div class="sl-adm-metric">
-                                <strong class="num">${u.totalAttempts}</strong>
-                                <span>Total Percobaan</span>
-                              </div>
-                              <div class="sl-adm-metric">
-                                <strong class="num">${u.stepsSeenCount} / ${u.missCount}</strong>
-                                <span>Langkah / Miss</span>
-                              </div>
-                            </div>
-
-                            <div style="display:flex;flex-direction:column;gap:4px;">
-                              <div class="sl-adm-prog-bar">
-                                <div style="width:${mPct}%;background:#22c55e;"></div>
-                                <div style="width:${pPct}%;background:#f59e0b;"></div>
-                              </div>
-                              <div style="display:flex;justify-content:space-between;font-size:10.5px;font-weight:600;color:var(--ink-muted);">
-                                <span>Lulus (&ge;80%): <strong style="color:var(--ink);">${u.masteredCount}/15</strong> · Berlatih: ${u.practicedCount}</span>
-                                <span>Hari Roadmap: ${u.doneDaysCount} · ${isExp ? 'Tutup ▲' : 'Rincian 7-Hari ▼'}</span>
-                              </div>
-                            </div>
-                          </button>
-
-                          ${
-                            isExp
-                              ? `<div class="sl-adm-history">
-                                  <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-muted);">Riwayat Aktivitas Harian</div>
-                                  ${
-                                    dailyEntries.length === 0
-                                      ? `<div style="font-size:12px;color:var(--ink-muted);">Belum ada catatan sesi harian.</div>`
-                                      : dailyEntries
-                                          .map(([dKey, d]) => `
-                                            <div class="sl-adm-hist-row">
-                                              <strong class="num">${esc(dKey)}</strong>
-                                              <span>${esc(formatStudyDuration(d.studySeconds))} · ${d.attemptsCount} borang/latihan</span>
-                                              <span class="num" style="color:var(--ink-muted);">${d.passedCount} lulus · ${d.stepsCount} langkah</span>
-                                            </div>
-                                          `)
-                                          .join('')
-                                  }
-                                </div>`
-                              : ''
-                          }
-                        </div>
-                      `;
-                    })
-                    .join('')}
-                </div>`
-        }
+        <div class="sl-adm-list-wrap"></div>
       </div>
       <div class="sl-modal-foot">
-        <span style="font-size:11.5px;color:var(--ink-muted);">Menampilkan ${filtered.length} dari ${totalUsers} akun cloud (alchemist4real/skilllabpusher-accounts)</span>
+        <span id="sl-adm-foot-count" style="font-size:11.5px;color:var(--ink-muted);">Menampilkan 0 dari ${totalUsers} akun</span>
         <button type="button" class="sl-btn-solid sl-btn-sm" id="sl-adm-done">Selesai</button>
       </div>
     `;
@@ -1093,31 +1094,20 @@ export function openAdminDashboardModal(opts: AdminDashboardCallbacks): () => vo
     const searchInp = cardEl.querySelector<HTMLInputElement>('#sl-adm-search');
     searchInp?.addEventListener('input', () => {
       searchQuery = searchInp.value;
-      const pos = searchInp.selectionStart ?? searchQuery.length;
-      render();
-      const nextInp = cardEl.querySelector<HTMLInputElement>('#sl-adm-search');
-      if (nextInp) {
-        nextInp.focus();
-        nextInp.setSelectionRange(pos, pos);
-      }
+      renderListOnly();
     });
 
     cardEl.querySelectorAll<HTMLButtonElement>('[data-adm-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
         filterMode = (btn.dataset.admFilter as 'all' | 'admins' | 'active_today') || 'all';
-        render();
+        cardEl.querySelectorAll<HTMLButtonElement>('[data-adm-filter]').forEach((b) => {
+          b.classList.toggle('is-active', b === btn);
+        });
+        renderListOnly();
       });
     });
 
-    cardEl.querySelectorAll<HTMLButtonElement>('[data-adm-toggle]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const uid = btn.dataset.admToggle;
-        if (!uid) return;
-        if (expandedUids.has(uid)) expandedUids.delete(uid);
-        else expandedUids.add(uid);
-        render();
-      });
-    });
+    renderListOnly();
   };
 
   const onKeyDown = (e: KeyboardEvent) => {

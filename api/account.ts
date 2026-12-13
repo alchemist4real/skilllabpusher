@@ -548,6 +548,25 @@ const DEFAULT_PASSCODE = 'ROBOSCE26';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_SYNC_RETRIES = 3;
 const ADMIN_BATCH_SIZE = 8;
+const MAX_ETAG_CACHE_ENTRIES = 300;
+
+interface CachedAccountEntry {
+  etag: string;
+  sha: string | null;
+  account: UserAccountRecord;
+}
+
+const ACCOUNT_ETAG_CACHE = new Map<string, CachedAccountEntry>();
+
+function setCachedAccount(cacheKey: string, entry: CachedAccountEntry): void {
+  if (ACCOUNT_ETAG_CACHE.has(cacheKey)) {
+    ACCOUNT_ETAG_CACHE.delete(cacheKey);
+  } else if (ACCOUNT_ETAG_CACHE.size >= MAX_ETAG_CACHE_ENTRIES) {
+    const oldestKey = ACCOUNT_ETAG_CACHE.keys().next().value;
+    if (oldestKey) ACCOUNT_ETAG_CACHE.delete(oldestKey);
+  }
+  ACCOUNT_ETAG_CACHE.set(cacheKey, entry);
+}
 
 function getConfig(): AccountRepoConfig {
   return {
@@ -608,11 +627,17 @@ function generateCredentialCode(): string {
   return `SLP-${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
 }
 
-async function ghFetch(url: string, token: string, init: RequestInit = {}): Promise<Response> {
+async function ghFetch(
+  url: string,
+  token: string,
+  init: RequestInit = {},
+  extraHeaders: Record<string, string> = {},
+): Promise<Response> {
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
     'User-Agent': 'skilllabpusher-osce-studio',
     'X-GitHub-Api-Version': '2022-11-28',
+    ...extraHeaders,
   };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -629,9 +654,19 @@ async function readAccountByPath(
   token: string,
   filePath: string,
 ): Promise<{ account: UserAccountRecord | null; sha: string | null }> {
+  const cacheKey = `${repo}:${branch}:${filePath}`;
+  const cached = ACCOUNT_ETAG_CACHE.get(cacheKey);
   const apiUrl = `https://api.github.com/repos/${repo}/contents/${filePath}?ref=${encodeURIComponent(branch)}`;
-  const res = await ghFetch(apiUrl, token);
-  if (res.status === 404) return { account: null, sha: null };
+  const conditionalHeaders: Record<string, string> = cached?.etag ? { 'If-None-Match': cached.etag } : {};
+  const res = await ghFetch(apiUrl, token, {}, conditionalHeaders);
+
+  if (res.status === 304 && cached) {
+    return { account: cloneAccount(cached.account), sha: cached.sha };
+  }
+  if (res.status === 404) {
+    ACCOUNT_ETAG_CACHE.delete(cacheKey);
+    return { account: null, sha: null };
+  }
   if (!res.ok) {
     const errText = await res.text();
     throw new Error(`GitHub read failed (${res.status}): ${errText.slice(0, 200)}`);
@@ -660,8 +695,16 @@ async function readAccountByPath(
   }
 
   if (!decoded) return { account: null, sha: data.sha ?? null };
-  const parsed = JSON.parse(decoded) as UserAccountRecord;
-  return { account: cloneAccount(parsed), sha: data.sha ?? null };
+  const parsed = cloneAccount(JSON.parse(decoded) as UserAccountRecord);
+  const etag = res.headers?.get?.('etag')?.trim() || '';
+  if (etag) {
+    setCachedAccount(cacheKey, {
+      etag,
+      sha: data.sha ?? null,
+      account: cloneAccount(parsed),
+    });
+  }
+  return { account: parsed, sha: data.sha ?? null };
 }
 
 async function readAccountFile(
@@ -682,10 +725,11 @@ async function putAccountFile(
   message: string,
   sha?: string | null,
 ): Promise<void> {
+  const cacheKey = `${repo}:${branch}:users/${uid}.json`;
   const apiUrl = `https://api.github.com/repos/${repo}/contents/users/${uid}.json`;
   const payload: Record<string, unknown> = {
     message,
-    content: Buffer.from(JSON.stringify(account, null, 2), 'utf8').toString('base64'),
+    content: Buffer.from(JSON.stringify(account), 'utf8').toString('base64'),
     branch,
   };
   if (sha) payload.sha = sha;
@@ -695,6 +739,7 @@ async function putAccountFile(
     body: JSON.stringify(payload),
   });
   if (res.status === 409 || res.status === 422) {
+    ACCOUNT_ETAG_CACHE.delete(cacheKey);
     const errText = await res.text();
     throw new GitHubConflictError(res.status, `GitHub SHA conflict (${res.status}): ${errText.slice(0, 200)}`);
   }
@@ -702,6 +747,7 @@ async function putAccountFile(
     const errText = await res.text();
     throw new Error(`GitHub write failed (${res.status}): ${errText.slice(0, 200)}`);
   }
+  ACCOUNT_ETAG_CACHE.delete(cacheKey);
 }
 
 async function listUserFiles(repo: string, branch: string, token: string): Promise<GitHubDirItem[]> {
@@ -757,6 +803,104 @@ async function mutateAccountWithRetry(
   return { errorStatus: 409, errorMessage: 'Konflik pembaruan serentak; silakan coba lagi' };
 }
 
+interface GraphQLTreeEntry {
+  name?: string;
+  type?: string;
+  object?: { text?: string | null } | null;
+}
+
+async function readAccountsViaGraphQL(
+  repo: string,
+  branch: string,
+  token: string,
+): Promise<{ accounts: UserAccountRecord[]; missingPaths: string[] } | null> {
+  const parts = repo.split('/');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const [owner, name] = parts;
+  const query = `query($owner: String!, $name: String!, $expr: String!) {
+    repository(owner: $owner, name: $name) {
+      object(expression: $expr) {
+        ... on Tree {
+          entries {
+            name
+            type
+            object {
+              ... on Blob {
+                text
+              }
+            }
+          }
+        }
+      }
+    }
+  }`;
+  try {
+    const res = await ghFetch('https://api.github.com/graphql', token, {
+      method: 'POST',
+      body: JSON.stringify({
+        query,
+        variables: { owner, name, expr: `${branch}:users` },
+      }),
+    });
+    if (!res.ok) return null;
+    const payload = (await res.json()) as {
+      errors?: unknown[];
+      data?: { repository?: { object?: { entries?: GraphQLTreeEntry[] | null } | null } | null };
+    };
+    if (Array.isArray(payload.errors) && payload.errors.length > 0) return null;
+    const treeObj = payload.data?.repository?.object;
+    if (treeObj === null || treeObj === undefined) {
+      return { accounts: [], missingPaths: [] };
+    }
+    if (!Array.isArray(treeObj.entries)) return null;
+    const accounts: UserAccountRecord[] = [];
+    const missingPaths: string[] = [];
+    for (const entry of treeObj.entries) {
+      if (entry.type !== 'blob' || !entry.name || entry.name === '.gitkeep' || !entry.name.endsWith('.json')) {
+        continue;
+      }
+      const rawText = typeof entry.object?.text === 'string' ? entry.object.text.replace(/^\uFEFF/, '').trim() : '';
+      if (!rawText) {
+        missingPaths.push(`users/${entry.name}`);
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(rawText) as UserAccountRecord;
+        accounts.push(cloneAccount(parsed));
+      } catch {
+        missingPaths.push(`users/${entry.name}`);
+      }
+    }
+    return { accounts, missingPaths };
+  } catch {
+    return null;
+  }
+}
+
+async function collectAdminSummariesByPaths(
+  config: AccountRepoConfig,
+  filePaths: string[],
+  todayKey: string,
+  summaries: AdminUserSummary[],
+): Promise<void> {
+  for (let i = 0; i < filePaths.length; i += ADMIN_BATCH_SIZE) {
+    const batch = filePaths.slice(i, i + ADMIN_BATCH_SIZE);
+    const results = await Promise.all(
+      batch.map(async (filePath) => {
+        try {
+          const { account } = await readAccountByPath(config.repo, config.branch, config.token, filePath);
+          return account ? buildAdminUserSummary(account, todayKey) : null;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    for (const summary of results) {
+      if (summary) summaries.push(summary);
+    }
+  }
+}
+
 async function executeAdminList(
   req: ApiReq,
   res: ApiRes,
@@ -789,24 +933,24 @@ async function executeAdminList(
   }
 
   const todayKey = resolveDateKey(rawDateKey);
-  const files = await listUserFiles(config.repo, config.branch, config.token);
   const summaries: AdminUserSummary[] = [];
+  const gqlResult = await readAccountsViaGraphQL(config.repo, config.branch, config.token);
 
-  for (let i = 0; i < files.length; i += ADMIN_BATCH_SIZE) {
-    const batch = files.slice(i, i + ADMIN_BATCH_SIZE);
-    const results = await Promise.all(
-      batch.map(async (item) => {
-        try {
-          const { account } = await readAccountByPath(config.repo, config.branch, config.token, item.path);
-          return account ? buildAdminUserSummary(account, todayKey) : null;
-        } catch {
-          return null;
-        }
-      }),
-    );
-    for (const summary of results) {
-      if (summary) summaries.push(summary);
+  if (gqlResult) {
+    for (const account of gqlResult.accounts) {
+      summaries.push(buildAdminUserSummary(account, todayKey));
     }
+    if (gqlResult.missingPaths.length > 0) {
+      await collectAdminSummariesByPaths(config, gqlResult.missingPaths, todayKey, summaries);
+    }
+  } else {
+    const files = await listUserFiles(config.repo, config.branch, config.token);
+    await collectAdminSummariesByPaths(
+      config,
+      files.map((item) => item.path),
+      todayKey,
+      summaries,
+    );
   }
 
   summaries.sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0));
@@ -949,21 +1093,12 @@ export default async function handler(req: ApiReq, res: ApiRes): Promise<void> {
         return;
       }
       const uid = uidFromCode(normalizedCode);
-      const result = await mutateAccountWithRetry(
-        config,
-        uid,
-        normalizedCode,
-        `chore: login ${uid}`,
-        (current) => ({
-          ...cloneAccount(current),
-          lastActiveAt: Date.now(),
-        }),
-      );
-      if ('errorStatus' in result) {
-        sendJson(res, result.errorStatus, { error: result.errorMessage });
+      const { account } = await readAccountFile(config.repo, config.branch, config.token, uid);
+      if (!account || normalizeCode(account.credentialCode) !== normalizedCode) {
+        sendJson(res, 401, { error: 'Kode kredensial tidak ditemukan atau tidak valid' });
         return;
       }
-      sendJson(res, 200, { ok: true, account: result.account });
+      sendJson(res, 200, { ok: true, account });
       return;
     }
 

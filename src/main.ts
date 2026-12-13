@@ -6,6 +6,7 @@ import {
   createAccountApi,
   elevateAccountApi,
   fetchAdminUsersApi,
+  flushSyncBeacon,
   getCachedAccount,
   getLocalDateKey,
   getStoredAccountCode,
@@ -13,7 +14,7 @@ import {
   pollAccountUpdatesApi,
   syncAccountApi,
 } from './accountClient';
-import { mergeSkillLabStores, sanitizeSkillLabStore } from './accountCore';
+import { defaultSkillLabStore, mergeSkillLabStores, sanitizeSkillLabStore } from './accountCore';
 import {
   mountAuthLandingGate,
   openAccountModal,
@@ -23,11 +24,12 @@ import {
 } from './ui/accountUi';
 
 interface SlBridge {
-  getStore: () => SkillLabStore;
-  defaultStore: () => SkillLabStore;
+  preload?: () => void;
+  getStore: () => SkillLabStore | null;
+  defaultStore: () => SkillLabStore | null;
   sanitizeStore: (raw: unknown) => SkillLabStore;
   applySyncedStore: (nextStore: SkillLabStore, opts?: { skipSave?: boolean }) => void;
-  enterStudioNow: () => void;
+  enterStudioNow: (opts?: { instant?: boolean }) => Promise<void> | void;
   resetForLogout: () => void;
   showToast: (msg: string, duration?: number) => void;
   togglePolarityFromGate: () => 'light' | 'dark';
@@ -47,9 +49,13 @@ declare global {
   }
 }
 
-const SYNC_DEBOUNCE_MS = 320;
-const HEARTBEAT_MS = 15000;
-const POLL_INTERVAL_MS = 15000;
+const SYNC_DEBOUNCE_ROUTINE_MS = 2500;
+const SYNC_DEBOUNCE_CRITICAL_MS = 350;
+const HEARTBEAT_TICK_MS = 15000;
+const HEARTBEAT_FLUSH_SECONDS = 60;
+const POLL_ACTIVE_MS = 45000;
+const POLL_IDLE_MS = 120000;
+const FOCUS_POLL_COOLDOWN_MS = 2000;
 
 class SkillLabCloudController {
   private account: UserAccountRecord | null = null;
@@ -64,6 +70,8 @@ class SkillLabCloudController {
   private pendingPassedDelta = 0;
   private pendingStepsDelta = 0;
   private lastActivityTs = Date.now();
+  private lastPollTs = 0;
+  private lastSyncedStoreJson = '';
   private closeGateFn: (() => void) | null = null;
   private closeModalFn: (() => void) | null = null;
   private pollInFlight = false;
@@ -89,12 +97,12 @@ class SkillLabCloudController {
         this.lastActivityTs = Date.now();
         this.pendingAttemptsDelta += 1;
         if (passed) this.pendingPassedDelta += 1;
-        this.scheduleSync(320);
+        this.scheduleSync(SYNC_DEBOUNCE_CRITICAL_MS);
       },
       notifyStepsDelta: (count = 1) => {
         this.lastActivityTs = Date.now();
         this.pendingStepsDelta += Math.max(1, count);
-        this.scheduleSync(350);
+        this.scheduleSync(SYNC_DEBOUNCE_ROUTINE_MS);
       },
       mountDrawerCloud: () => this.refreshDrawerCloudSection(),
       openAccountModal: () => this.openAccountDialog(),
@@ -106,12 +114,23 @@ class SkillLabCloudController {
     };
     window.addEventListener('pointerdown', touch, { passive: true });
     window.addEventListener('keydown', touch);
-    window.addEventListener('focus', () => void this.pollRemote());
+    window.addEventListener('focus', () => {
+      if (Date.now() - this.lastPollTs >= FOCUS_POLL_COOLDOWN_MS) {
+        void this.pollRemote();
+      }
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         touch();
-        void this.pollRemote();
+        if (Date.now() - this.lastPollTs >= FOCUS_POLL_COOLDOWN_MS) {
+          void this.pollRemote();
+        }
+      } else {
+        this.flushPendingWithBeacon();
       }
+    });
+    window.addEventListener('pagehide', () => {
+      this.flushPendingWithBeacon();
     });
 
     // Wire Admin header button click cleanly
@@ -120,8 +139,15 @@ class SkillLabCloudController {
       this.openAdminDialog();
     });
 
-    window.setInterval(() => this.onHeartbeatTick(), HEARTBEAT_MS);
-    window.setInterval(() => void this.pollRemote(), POLL_INTERVAL_MS);
+    window.setInterval(() => this.onHeartbeatTick(), HEARTBEAT_TICK_MS);
+    window.setInterval(() => {
+      const idleMs = Date.now() - this.lastActivityTs;
+      const elapsedPoll = Date.now() - this.lastPollTs;
+      const targetInterval = idleMs > 120_000 ? POLL_IDLE_MS : POLL_ACTIVE_MS;
+      if (elapsedPoll >= targetInterval) {
+        void this.pollRemote();
+      }
+    }, 15_000);
 
     void this.bootstrapSession();
   }
@@ -131,8 +157,8 @@ class SkillLabCloudController {
     if (urlLoginCode) {
       try {
         const acct = await loginAccountApi(urlLoginCode);
-        this.activateAccountSession(acct);
-        this.bridge().showToast(`Masuk via link sebagai ${acct.username}`);
+        await this.activateAccountSession(acct);
+        this.bridge().showToast(`Masuk sebagai ${acct.username}`);
         return;
       } catch (err) {
         this.showLandingGate();
@@ -147,20 +173,21 @@ class SkillLabCloudController {
       return;
     }
 
-    // Optimistically apply cached account snapshot for instant startup, then verify live against cloud repo
+    // Optimistically apply cached account snapshot for instant startup, then verify live against cloud
     const cached = getCachedAccount();
     if (cached && cached.credentialCode === storedCode) {
-      this.activateAccountSession(cached, { syncState: 'syncing' });
+      await this.activateAccountSession(cached, { syncState: 'syncing', instant: true });
     }
 
     try {
       const res = await pollAccountUpdatesApi(storedCode, 0);
+      this.lastPollTs = Date.now();
       if (res.account) {
         if (this.account && this.account.credentialCode === res.account.credentialCode) {
           this.mergeRemoteIntoActiveSession(res.account);
           this.setSyncVisualState('live');
         } else {
-          this.activateAccountSession(res.account, { syncState: 'live' });
+          await this.activateAccountSession(res.account, { syncState: 'live', instant: true });
         }
       } else if (!this.account) {
         clearStoredAccount();
@@ -189,7 +216,7 @@ class SkillLabCloudController {
       initialPolarity: pol,
       onTogglePolarity: () => this.bridge().togglePolarityFromGate(),
       onCreateAccount: async (username, adminPasscode) => {
-        const initStore = this.bridge().defaultStore();
+        const initStore = this.bridge().defaultStore() ?? defaultSkillLabStore(username);
         initStore.profile.name = username.trim().slice(0, 48);
         return createAccountApi(username, {
           adminPasscode,
@@ -198,15 +225,17 @@ class SkillLabCloudController {
       },
       onLoginWithCode: async (code) => loginAccountApi(code),
       onEnterStudio: (acc) => {
-        this.activateAccountSession(acc, { syncState: 'live' });
+        void this.activateAccountSession(acc, { syncState: 'live', instant: false });
       },
     });
+    // Gently pre-warm studio dataset after landing UI renders smoothly
+    window.setTimeout(() => this.bridge().preload?.(), 180);
   }
 
-  private activateAccountSession(
+  private async activateAccountSession(
     acct: UserAccountRecord,
-    opts?: { syncState?: SyncVisualState },
-  ): void {
+    opts?: { syncState?: SyncVisualState; instant?: boolean },
+  ): Promise<void> {
     this.closeGateFn?.();
     this.closeGateFn = null;
 
@@ -223,11 +252,12 @@ class SkillLabCloudController {
     if (!hydratedStore.profile.name) {
       hydratedStore.profile.name = acct.username;
     }
+    this.lastSyncedStoreJson = JSON.stringify(hydratedStore);
 
     this.bridge().applySyncedStore(hydratedStore, { skipSave: true });
     if (!this.studioEntered) {
       this.studioEntered = true;
-      this.bridge().enterStudioNow();
+      await this.bridge().enterStudioNow({ instant: Boolean(opts?.instant) });
     }
     this.updateHeaderIndicators();
     this.refreshDrawerCloudSection();
@@ -235,18 +265,24 @@ class SkillLabCloudController {
 
   private handleStoreSaved(store: SkillLabStore, opts?: { replaceStore?: boolean }): void {
     if (!this.account) return;
+    const sanitized = sanitizeSkillLabStore(store, this.account.username);
+    const nextJson = JSON.stringify(sanitized);
+    if (!opts?.replaceStore && nextJson === this.lastSyncedStoreJson) {
+      return;
+    }
+
     this.pendingStoreDirty = true;
     if (opts?.replaceStore) this.pendingReplaceStore = true;
 
     // Keep cloud username synced if edited inside Profil & Progres form
-    if (store.profile.name && store.profile.name !== this.account.username) {
-      this.account.username = store.profile.name.slice(0, 40);
+    if (sanitized.profile.name && sanitized.profile.name !== this.account.username) {
+      this.account.username = sanitized.profile.name.slice(0, 40);
     }
-    this.account.store = sanitizeSkillLabStore(store, this.account.username);
-    this.scheduleSync(SYNC_DEBOUNCE_MS);
+    this.account.store = sanitized;
+    this.scheduleSync(opts?.replaceStore ? SYNC_DEBOUNCE_CRITICAL_MS : SYNC_DEBOUNCE_ROUTINE_MS);
   }
 
-  private scheduleSync(delayMs = SYNC_DEBOUNCE_MS): void {
+  private scheduleSync(delayMs = SYNC_DEBOUNCE_ROUTINE_MS): void {
     if (!this.account) return;
     if (this.syncTimer !== null) {
       window.clearTimeout(this.syncTimer);
@@ -261,12 +297,59 @@ class SkillLabCloudController {
   private onHeartbeatTick(): void {
     if (!this.account || this.closeGateFn) return;
     if (document.visibilityState !== 'visible') return;
-    if (Date.now() - this.lastActivityTs > 60_000) return;
+    if (Date.now() - this.lastActivityTs > 90_000) return;
 
-    this.pendingDeltaSeconds += Math.round(HEARTBEAT_MS / 1000);
-    if (this.pendingDeltaSeconds >= 15) {
+    this.pendingDeltaSeconds += Math.round(HEARTBEAT_TICK_MS / 1000);
+    if (this.pendingDeltaSeconds >= HEARTBEAT_FLUSH_SECONDS) {
       void this.flushSync();
     }
+  }
+
+  private flushPendingWithBeacon(): void {
+    if (!this.account || this.closeGateFn) return;
+    const hasWork =
+      this.pendingStoreDirty ||
+      this.pendingReplaceStore ||
+      this.pendingDeltaSeconds > 0 ||
+      this.pendingAttemptsDelta > 0 ||
+      this.pendingPassedDelta > 0 ||
+      this.pendingStepsDelta > 0;
+    if (!hasWork) return;
+
+    if (this.syncTimer !== null) {
+      window.clearTimeout(this.syncTimer);
+      this.syncTimer = null;
+    }
+    const storeRaw = this.pendingStoreDirty || this.pendingReplaceStore ? this.bridge().getStore() : null;
+    const sentStore = storeRaw ? sanitizeSkillLabStore(storeRaw, this.account.username) : undefined;
+    const sentReplace = this.pendingReplaceStore;
+    const sentSec = this.pendingDeltaSeconds;
+    const sentAtt = this.pendingAttemptsDelta;
+    const sentPass = this.pendingPassedDelta;
+    const sentSteps = this.pendingStepsDelta;
+
+    this.pendingStoreDirty = false;
+    this.pendingReplaceStore = false;
+    this.pendingDeltaSeconds = 0;
+    this.pendingAttemptsDelta = 0;
+    this.pendingPassedDelta = 0;
+    this.pendingStepsDelta = 0;
+
+    if (sentStore) {
+      this.lastSyncedStoreJson = JSON.stringify(sentStore);
+    }
+
+    flushSyncBeacon({
+      credentialCode: this.account.credentialCode,
+      username: this.account.username,
+      dateKey: getLocalDateKey(),
+      ...(sentStore ? { store: sentStore } : {}),
+      ...(sentReplace ? { replaceStore: true } : {}),
+      ...(sentSec > 0 ? { deltaSeconds: sentSec } : {}),
+      ...(sentAtt > 0 ? { attemptsDelta: sentAtt } : {}),
+      ...(sentPass > 0 ? { passedDelta: sentPass } : {}),
+      ...(sentSteps > 0 ? { stepsDelta: sentSteps } : {}),
+    });
   }
 
   private async flushSync(): Promise<UserAccountRecord | null> {
@@ -305,21 +388,24 @@ class SkillLabCloudController {
     this.syncInFlight = true;
     this.setSyncVisualState('syncing');
     try {
-      const storeSnapshot = sentStoreDirty || sentReplace ? this.bridge().getStore() : undefined;
+      const storeRaw = sentStoreDirty || sentReplace ? this.bridge().getStore() : null;
+      const storeSnapshot = storeRaw ? sanitizeSkillLabStore(storeRaw, this.account.username) : undefined;
+      const storeJson = storeSnapshot ? JSON.stringify(storeSnapshot) : '';
+      const includeStore = Boolean(storeSnapshot && (sentReplace || storeJson !== this.lastSyncedStoreJson));
       const updated = await syncAccountApi({
         credentialCode: this.account.credentialCode,
         username: this.account.username,
         dateKey: getLocalDateKey(),
-        ...(storeSnapshot ? { store: storeSnapshot } : {}),
+        ...(includeStore && storeSnapshot ? { store: storeSnapshot } : {}),
         ...(sentReplace ? { replaceStore: true } : {}),
         ...(sentSec > 0 ? { deltaSeconds: sentSec } : {}),
         ...(sentAtt > 0 ? { attemptsDelta: sentAtt } : {}),
         ...(sentPass > 0 ? { passedDelta: sentPass } : {}),
         ...(sentSteps > 0 ? { stepsDelta: sentSteps } : {}),
       });
+      if (storeJson) this.lastSyncedStoreJson = storeJson;
       this.account = updated;
       this.setSyncVisualState('live');
-      this.refreshDrawerCloudSection();
       return updated;
     } catch {
       if (sentStoreDirty) this.pendingStoreDirty = true;
@@ -334,20 +420,21 @@ class SkillLabCloudController {
       this.syncInFlight = false;
       if (this.syncRescheduled) {
         this.syncRescheduled = false;
-        this.scheduleSync(350);
+        this.scheduleSync(SYNC_DEBOUNCE_CRITICAL_MS);
       }
     }
   }
 
   private mergeRemoteIntoActiveSession(remoteAcct: UserAccountRecord): void {
     if (!this.account) return;
-    const localStore = this.bridge().getStore();
+    const localStore = this.bridge().getStore() ?? defaultSkillLabStore(remoteAcct.username);
     const remoteStore = sanitizeSkillLabStore(remoteAcct.store, remoteAcct.username);
     const merged = mergeSkillLabStores(localStore, remoteStore);
     if (!merged.profile.name && remoteAcct.username) {
       merged.profile.name = remoteAcct.username;
     }
     this.account = remoteAcct;
+    this.lastSyncedStoreJson = JSON.stringify(merged);
     this.bridge().applySyncedStore(merged, { skipSave: true });
     this.updateHeaderIndicators();
     this.refreshDrawerCloudSection();
@@ -362,6 +449,7 @@ class SkillLabCloudController {
     if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
 
     this.pollInFlight = true;
+    this.lastPollTs = Date.now();
     try {
       const res = await pollAccountUpdatesApi(this.account.credentialCode, this.account.updatedAt);
       if (res.changed && res.account) {
@@ -378,7 +466,9 @@ class SkillLabCloudController {
   private setSyncVisualState(next: SyncVisualState): void {
     this.syncState = next;
     this.updateHeaderIndicators();
-    this.refreshDrawerCloudSection();
+    if (document.getElementById('drawerSheet')?.classList.contains('is-open')) {
+      this.refreshDrawerCloudSection();
+    }
   }
 
   private updateHeaderIndicators(): void {
@@ -412,7 +502,10 @@ class SkillLabCloudController {
       syncState: this.syncState,
       onUpdateUsername: async (nextName) => {
         if (!this.account) throw new Error('Belum login.');
-        const curStore = this.bridge().getStore();
+        const curStore = sanitizeSkillLabStore(
+          this.bridge().getStore() ?? this.account.store,
+          nextName,
+        );
         curStore.profile.name = nextName.slice(0, 48);
         const updated = await syncAccountApi({
           credentialCode: this.account.credentialCode,
@@ -420,7 +513,9 @@ class SkillLabCloudController {
           store: curStore,
         });
         this.account = updated;
-        this.bridge().applySyncedStore(sanitizeSkillLabStore(updated.store, updated.username), {
+        const syncedStore = sanitizeSkillLabStore(updated.store, updated.username);
+        this.lastSyncedStoreJson = JSON.stringify(syncedStore);
+        this.bridge().applySyncedStore(syncedStore, {
           skipSave: true,
         });
         this.updateHeaderIndicators();
