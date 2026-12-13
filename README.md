@@ -6,7 +6,7 @@ Interactive Clinical Skills Lab & OSCE Studio covering stations **SL 1.1 – SL 
 - **Landing Gate First**: Unauthenticated sessions open directly on the Cloud Account Landing Page to generate a `SLP-XXXX-XXXX-XXXX` credential or sign in via code / QR scanner / instant `/?login=` URL.
 - **Modular Private GitHub Storage (`alchemist4real/skilllabpusher-accounts`)**: Each user record lives at `users/u_<sha256>.json` with conflict-safe SHA retries (`MAX_SYNC_RETRIES = 3`), real-time delta polling (`?action=poll&since=...`), and active daily study telemetry (`studySeconds`, `attemptsCount`, `passedCount`, `stepsCount`).
 - **WhatsApp-Web Style QR Login**: Rendered cleanly via `qrcode`, scannable via camera (`BarcodeDetector` + `jsqr`) or QR screenshot upload.
-- **Admin Dashboard (`jsr2026`)**: Hidden from regular users until elevated via `ADD_CARD_PASSCODE`; displays active users, `/15` OSCE mastery breakdown, study durations, and 7-day activity logs.
+- **Admin Dashboard (`ADD_CARD_PASSCODE`)**: Hidden from regular users until elevated via the configured admin passcode env var; displays active users, `/15` OSCE mastery breakdown, study durations, and 7-day activity logs.
 
 ## Development & Build
 ```bash

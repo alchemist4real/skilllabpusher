@@ -15,7 +15,7 @@ import type { AdminUserSummary, UserAccountRecord, UserRole } from './src/types'
 
 function localAccountsPlugin(): Plugin {
   const simUsersDir = path.resolve('.local-accounts-sim', 'users');
-  const PASSCODE = (process.env.ADD_CARD_PASSCODE || 'jsr2026').trim();
+  const PASSCODE = (process.env.ADD_CARD_PASSCODE || 'ROBOSCE26').trim();
   const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
   const ensureSim = () => {

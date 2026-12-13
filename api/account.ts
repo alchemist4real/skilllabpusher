@@ -544,7 +544,7 @@ class GitHubConflictError extends Error {
 }
 
 const DEFAULT_ACCOUNTS_REPO = 'alchemist4real/skilllabpusher-accounts';
-const DEFAULT_PASSCODE = 'jsr2026';
+const DEFAULT_PASSCODE = 'ROBOSCE26';
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const MAX_SYNC_RETRIES = 3;
 const ADMIN_BATCH_SIZE = 8;
