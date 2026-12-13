@@ -12,6 +12,7 @@ import {
   getStoredAccountCode,
   loginAccountApi,
   pollAccountUpdatesApi,
+  setCachedAccount,
   syncAccountApi,
 } from './accountClient';
 import { defaultSkillLabStore, mergeSkillLabStores, sanitizeSkillLabStore } from './accountCore';
@@ -217,6 +218,8 @@ class SkillLabCloudController {
       onTogglePolarity: () => this.bridge().togglePolarityFromGate(),
       onCreateAccount: async (username, adminPasscode) => {
         const initStore = this.bridge().defaultStore() ?? defaultSkillLabStore(username);
+        const gatePol = document.documentElement.getAttribute('data-polarity') === 'dark' ? 'dark' : 'light';
+        initStore.polarity = gatePol;
         initStore.profile.name = username.trim().slice(0, 48);
         return createAccountApi(username, {
           adminPasscode,
@@ -274,12 +277,21 @@ class SkillLabCloudController {
     this.pendingStoreDirty = true;
     if (opts?.replaceStore) this.pendingReplaceStore = true;
 
+    const prevPol = this.account.store?.polarity;
+    const prevScale = this.account.store?.readScale;
+    const prevHome = this.account.store?.homeView;
+    const prefChanged =
+      sanitized.polarity !== prevPol ||
+      sanitized.readScale !== prevScale ||
+      sanitized.homeView !== prevHome;
+
     // Keep cloud username synced if edited inside Profil & Progres form
     if (sanitized.profile.name && sanitized.profile.name !== this.account.username) {
       this.account.username = sanitized.profile.name.slice(0, 40);
     }
     this.account.store = sanitized;
-    this.scheduleSync(opts?.replaceStore ? SYNC_DEBOUNCE_CRITICAL_MS : SYNC_DEBOUNCE_ROUTINE_MS);
+    setCachedAccount(this.account);
+    this.scheduleSync(opts?.replaceStore || prefChanged ? SYNC_DEBOUNCE_CRITICAL_MS : SYNC_DEBOUNCE_ROUTINE_MS);
   }
 
   private scheduleSync(delayMs = SYNC_DEBOUNCE_ROUTINE_MS): void {
@@ -452,6 +464,10 @@ class SkillLabCloudController {
     this.lastPollTs = Date.now();
     try {
       const res = await pollAccountUpdatesApi(this.account.credentialCode, this.account.updatedAt);
+      // Do not clobber local state if user interacted/toggled while network poll was in flight
+      if (!this.account || this.syncInFlight || this.pendingStoreDirty || this.pendingReplaceStore || this.closeGateFn) {
+        return;
+      }
       if (res.changed && res.account) {
         this.mergeRemoteIntoActiveSession(res.account);
       }

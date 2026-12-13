@@ -306,7 +306,7 @@ export function mountAuthLandingGate(callbacks: AuthGateCallbacks): () => void {
         ? `<form id="sl-gate-create-form" class="sl-form-stack">
             <div class="sl-field">
               <label for="sl-gate-username">Nama Lengkap / Panggilan</label>
-              <input class="sl-input" id="sl-gate-username" type="text" value="${esc(draftName)}" placeholder="Mis. dr. Nadia Putri" maxlength="40" autocomplete="name" />
+              <input class="sl-input" id="sl-gate-username" type="text" value="${esc(draftName)}" placeholder="Masukkan nama Anda..." maxlength="40" autocomplete="name" />
             </div>
 
             <button type="submit" class="sl-btn-solid" id="sl-gate-create-btn" ${busy ? 'disabled' : ''}>
@@ -377,7 +377,7 @@ export function mountAuthLandingGate(callbacks: AuthGateCallbacks): () => void {
             <span>OSCE Studio · SL 1.1 – SL 1.15</span>
           </div>
         </div>
-        <button type="button" class="sl-btn-outline sl-btn-sm" id="sl-gate-theme-btn">
+        <button type="button" class="sl-btn-outline sl-btn-sm" id="sl-gate-theme-btn" aria-pressed="${polarity === 'dark' ? 'true' : 'false'}">
           <span>${polarity === 'dark' ? 'Mode Terang' : 'Mode Gelap'}</span>
         </button>
       </header>
@@ -397,9 +397,12 @@ export function mountAuthLandingGate(callbacks: AuthGateCallbacks): () => void {
       </div>
     `;
 
-    root.querySelector('#sl-gate-theme-btn')?.addEventListener('click', () => {
+    const themeBtn = root.querySelector<HTMLButtonElement>('#sl-gate-theme-btn');
+    themeBtn?.addEventListener('click', () => {
       polarity = callbacks.onTogglePolarity();
-      render();
+      themeBtn.setAttribute('aria-pressed', polarity === 'dark' ? 'true' : 'false');
+      const span = themeBtn.querySelector('span');
+      if (span) span.textContent = polarity === 'dark' ? 'Mode Terang' : 'Mode Gelap';
     });
 
     if (createdAccount) {

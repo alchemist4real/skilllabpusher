@@ -110,7 +110,6 @@ html, body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.28s ease, color 0.28s ease;
 }
 
 button, input, textarea, select {
@@ -896,7 +895,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transition: background-color 0.28s ease, color 0.28s ease;
 }
 
 .studio-sheet-head {
@@ -6667,20 +6665,34 @@ button.profile-kpi:hover {
     display: none;
   }
   .mission-bar--dock .theme-switch {
-    height: 34px;
-    min-width: 44px;
+    height: 36px;
+    min-width: 48px;
     padding: 0 2px;
+    touch-action: manipulation;
   }
   .mission-bar--dock .theme-track {
-    width: 40px;
-    height: 24px;
+    width: 46px;
+    height: 26px;
+    padding: 2px;
   }
   .mission-bar--dock .theme-thumb {
-    width: 18px;
-    height: 18px;
+    top: 2px;
+    left: 2px;
+    width: 20px;
+    height: 20px;
+    transform: translate3d(0, 0, 0);
   }
+  [data-polarity="dark"] .mission-bar--dock .theme-thumb,
   .mission-bar--dock .theme-switch[aria-checked="true"] .theme-thumb {
-    transform: translateX(16px);
+    transform: translate3d(20px, 0, 0);
+  }
+  .mission-bar--dock .theme-glyph {
+    width: 20px;
+    height: 20px;
+  }
+  .mission-bar--dock .theme-glyph svg {
+    width: 11px;
+    height: 11px;
   }
   .mission-bar--dock .dock-actions {
     gap: 2px;
@@ -7728,14 +7740,28 @@ button,
 }
 
 @media (max-width: 360px) {
-  .mission-bar--dock { gap: 1px; padding: 3px 5px; max-width: calc(100vw - 12px); }
-  .mission-bar--dock .dock-sep { margin: 0 2px; height: 18px; }
-  .mission-bar--dock .dock-drop { padding: 0 4px; font-size: 11px; gap: 3px; }
-  .mission-bar--dock .dock-countdown { padding: 0 3px; font-size: 11px; gap: 3px; }
-  .mission-bar--dock .dock-ico { width: 14px; height: 14px; }
-  .mission-bar--dock .dock-seg button { min-width: 25px; padding: 0 5px; }
-  .mission-bar--dock .dock-cta { flex: 0 0 28px; width: 28px; min-width: 28px; height: 28px; }
-  .mission-bar--dock .dock-icon-btn { width: 26px; height: 26px; min-width: 26px; min-height: 26px; }
+  .mission-bar--dock { gap: 1px; padding: 3px 4px; max-width: calc(100vw - 12px); }
+  .mission-bar--dock .dock-sep { margin: 0 1px; height: 18px; }
+  .mission-bar--dock .dock-drop { padding: 0 4px; font-size: 10.5px; gap: 2px; }
+  .mission-bar--dock .dock-countdown { padding: 0 3px; font-size: 10.5px; gap: 2px; }
+  .mission-bar--dock .dock-ico { width: 13px; height: 13px; }
+  .mission-bar--dock .dock-seg button { min-width: 23px; padding: 0 4px; }
+  .mission-bar--dock .dock-cta { flex: 0 0 27px; width: 27px; min-width: 27px; height: 27px; }
+  .mission-bar--dock .dock-icon-btn { width: 25px; height: 25px; min-width: 25px; min-height: 25px; }
+  .mission-bar--dock .theme-switch { min-width: 44px; padding: 0 1px; }
+  .mission-bar--dock .theme-track { width: 42px; height: 24px; padding: 2px; }
+  .mission-bar--dock .theme-thumb { top: 2px; left: 2px; width: 18px; height: 18px; }
+  [data-polarity="dark"] .mission-bar--dock .theme-thumb,
+  .mission-bar--dock .theme-switch[aria-checked="true"] .theme-thumb { transform: translate3d(18px, 0, 0); }
+  .mission-bar--dock .theme-glyph { width: 18px; height: 18px; }
+  .mission-bar--dock .theme-glyph svg { width: 10px; height: 10px; }
+}
+
+@media (hover: none) {
+  .theme-switch:hover .theme-track { border-color: var(--hairline); }
+  .pill-dark:hover { background: rgba(var(--espresso-rgb), 0.42); border-color: var(--curtain-line); }
+  .pill-dark.is-active:hover { background: var(--curtain-ink); color: var(--curtain-bg); border-color: var(--curtain-ink); }
+  .pill:not(.pill--solid):not(.is-active):hover { background: transparent; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -9457,6 +9483,8 @@ button,
       } else {
         gatePolarity = gatePolarity === 'light' ? 'dark' : 'light';
         document.documentElement.setAttribute('data-polarity', gatePolarity);
+        const metaTheme = document.querySelector('meta[name="theme-color"]');
+        if (metaTheme) metaTheme.setAttribute('content', gatePolarity === 'dark' ? '#231313' : '#CDE3E8');
       }
       return gatePolarity;
     }
@@ -10935,11 +10963,21 @@ button,
   function applyPolarity(pol, skipSave = false) {
     store.polarity = pol === 'dark' ? 'dark' : 'light';
     document.documentElement.setAttribute('data-polarity', store.polarity);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', store.polarity === 'dark' ? '#231313' : '#CDE3E8');
+    const isDark = store.polarity === 'dark';
+    const tipTxt = isDark ? 'Beralih ke tema terang' : 'Beralih ke tema gelap';
     if (homePolarityBtn) {
-      homePolarityBtn.setAttribute('aria-checked', String(store.polarity === 'dark'));
-      const tipTxt = store.polarity === 'dark' ? 'Beralih ke tema terang' : 'Beralih ke tema gelap';
+      homePolarityBtn.setAttribute('aria-checked', String(isDark));
+      homePolarityBtn.setAttribute('aria-label', isDark ? 'Mode terang' : 'Mode gelap');
       homePolarityBtn.setAttribute('data-tip', tipTxt);
       if (typeof tipTarget !== 'undefined' && tipTarget === homePolarityBtn && dockTip) dockTip.textContent = tipTxt;
+    }
+    if (studioPolarityBtn) {
+      studioPolarityBtn.setAttribute('aria-pressed', String(isDark));
+      studioPolarityBtn.classList.toggle('is-active', isDark);
+      studioPolarityBtn.setAttribute('data-tip', tipTxt);
+      if (typeof tipTarget !== 'undefined' && tipTarget === studioPolarityBtn && dockTip) dockTip.textContent = tipTxt;
     }
     if (!skipSave) saveStore();
     if (state.view !== 'studio') {
@@ -17252,6 +17290,7 @@ button,
     resetForLogout: () => {
       slSyncMuted = true;
       try {
+        const keepPol = store.polarity;
         stopRehearsal();
         stopOsceTimer();
         closeDrawer();
@@ -17260,6 +17299,7 @@ button,
         closeLightbox();
         if (state.view === 'studio') collapseToHome();
         store = defaultStore();
+        store.polarity = keepPol;
         applyPolarity(store.polarity, true);
         applyReadScale(store.readScale, true);
         setHomeView(store.homeView, true, true);
