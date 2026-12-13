@@ -4,3 +4,5 @@ dist
 .local-accounts-sim
 .DS_Store
 *.log
+
+.vercel
